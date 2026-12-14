@@ -12,7 +12,7 @@ ARG KUBECTL_VERSION=v1.37.3
 # renovate: datasource=github-releases depName=mikefarah/yq
 ARG YQ_VERSION=v4.54.3
 # renovate: datasource=conda depName=nodejs
-ARG NODEJS_VERSION=26.13.1
+ARG NODEJS_VERSION=26.14.0
 # renovate: datasource=conda depName=jupyterlab
 ARG JUPYTERLAB_VERSION=4.6.7
 # renovate: datasource=conda depName=jupyterlab-lsp
