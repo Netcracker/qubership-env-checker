@@ -31,10 +31,11 @@ The env-checker supports two operational modes:
 ### 🔒 Production Mode
 
 - **Job-based Execution**: Automated validation via Kubernetes Jobs/CronJobs
-- **No UI Access**: No web interface or interactive components
+- **UI access**: The chart omits the Env Checker Service and Ingress.
 - **Architecture**: `Kubernetes Job` → `Env-Checker Pod`
 
-> **⚠️ Security**: Different modes exist because env-checker requires cluster-wide `view` permissions. Production mode eliminates interactive access.
+> Interactive users can run commands with the pod's service account permissions.
+> Grant only the access your checks need.
 
 ## Requirements
 
@@ -51,12 +52,12 @@ The env-checker supports two operational modes:
 ### Quick Start
 
 ```bash
-# Non-Production Mode (with UI without Ingress)
+# Non-production mode with the UI
 helm upgrade --install qubership-env-checker \
     --namespace=env-checker --create-namespace \
     charts/env-checker
 
-# Production Mode (Job-only)
+# Production mode with a Job
 helm upgrade --install qubership-env-checker \
     --namespace=env-checker --create-namespace \
     --set PRODUCTION_MODE=true \
@@ -66,28 +67,15 @@ helm upgrade --install qubership-env-checker \
 
 For detailed installation instructions, hardware requirements, and advanced configuration, see the [Installation Guide](docs/InstallationGuide.md).
 
-### Required RBAC Configuration
+### Kubernetes API permissions
 
-⚠️ **Security Considerations**: The env-checker requires cluster-wide `view` permissions to inspect Kubernetes resources across all namespaces. This is necessary for comprehensive environment validation but represents significant access. **Manual RBAC configuration is required** to ensure explicit authorization.
+Env Checker can inspect resources across all namespaces in a cluster. The chart creates a service account.
+A cluster administrator grants access based on the Kubernetes API calls made by your notebooks and scripts,
+including those loaded from external repositories.
 
-Create the necessary ClusterRoleBinding for the service account:
-
-```yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: view-for-env-checker
-subjects:
-  - kind: ServiceAccount
-    name: env-checker-sa
-    namespace: env-checker  # Replace with your namespace
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: view
-```
-
-> **Why such broad permissions?** The env-checker needs to validate infrastructure components, inspect labels/annotations on resources across namespaces, analyze network policies, check resource quotas, and examine cluster-wide configurations. The `view` ClusterRole provides read-only access to most Kubernetes resources cluster-wide.
+See the [RBAC guide](docs/InstallationGuide.md#kubernetes-api-permissions) for a cluster-wide read-only example,
+namespace-specific access, and guidance on existing `view` bindings. If your checks and namespace validation
+do not need the Kubernetes API, set `serviceAccount.automountToken=false`.
 
 ## Usage
 
@@ -166,13 +154,14 @@ kubectl get pods -n env-checker
 kubectl logs -l app.kubernetes.io/name=env-checker -n env-checker
 ```
 
-**Test API access:**
+After applying the cluster-wide example, verify access from the non-production Deployment.
 
 ```bash
-kubectl exec -it deployment/env-checker -n env-checker -- kubectl get ns
+kubectl exec -n env-checker deployment/env-checker -- kubectl get namespaces -o name
+kubectl exec -n env-checker deployment/env-checker -- kubectl get pods --all-namespaces -o name
 ```
 
-**Troubleshooting**: If kubectl fails, verify ClusterRoleBinding and RBAC permissions. See [Installation Guide](docs/InstallationGuide.md#tests) for details.
+See the [smoke test](docs/InstallationGuide.md#smoke-test-scenario) for troubleshooting steps.
 
 ## Contributing
 

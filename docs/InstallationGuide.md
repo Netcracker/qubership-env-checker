@@ -5,7 +5,9 @@
 * [EnvChecker Installation Guide](#envchecker-installation-guide)
   * [Table of Contents](#table-of-contents)
   * [Prerequisites](#prerequisites)
-  * [How to configure view role for env-checker](#how-to-configure-view-role-for-env-checker)
+  * [Kubernetes API permissions](#kubernetes-api-permissions)
+    * [Read access across all namespaces](#read-access-across-all-namespaces)
+    * [Existing role bindings](#existing-role-bindings)
   * [Third Party Software](#third-party-software)
   * [Deployment](#deployment)
     * [Local deployment](#local-deployment)
@@ -20,33 +22,74 @@ This document describes installation process for Qubership Environment Checker m
 
 ## Prerequisites
 
-Environment checker - should be installed inside the k8s cluster. The following are the prerequisites that must be met
-before you start with the installation. The prerequisites are as follows:
+Install Env Checker in a Kubernetes cluster. Before starting a Job or CronJob, configure the permissions its
+checks need.
 
-It is required to perform a manual step of adding the clustered **view role** to the namespace account service (How to
-do this, see more in the chapter "How to configure view role for env-checker")
+## Kubernetes API permissions
 
-## How to configure view role for env-checker
+Env Checker runs notebooks and scripts that you can customize or load from external repositories.
+Review the Kubernetes API calls in those checks to determine which resources and operations they need.
+The chart creates a service account for the Deployment, Job, and CronJob. A cluster administrator grants
+the permissions separately.
 
-The env-checker service is started as ServiceAccount=env-checker-sa. In order for queries to be executed inside the
-env-checker, you need to create a ClusterRoleBinding.
+* For checks across all namespaces, use a ClusterRole and a ClusterRoleBinding.
+* For namespaced resources in selected namespaces, use a Role and a RoleBinding in each target namespace.
+* For checks that access multiple clusters, configure authentication and authorization separately in each
+  target cluster. A binding applies only in the cluster where you create it.
+* If neither your checks nor namespace validation uses the Kubernetes API, set
+  `serviceAccount.automountToken=false` and skip the bindings.
 
-**ClusterRoleBinding.yaml example**
+The built-in validator runs `kubectl get namespace` for each name when the parameter text starts with
+`namespace:` or `namespaces:`. Other formats can skip this check. Use RBAC to enforce access limits.
+Namespaces are cluster-scoped, so validation requires a ClusterRole and ClusterRoleBinding even when
+the notebook reads Pods in only one namespace. For a fixed set of names, restrict `get` on `namespaces`
+with `resourceNames`.
+
+### Read access across all namespaces
+
+This example lets one Env Checker instance inspect namespaces, Pods, Services, ConfigMaps, and Deployments
+throughout a cluster. Adjust the API groups, resources, and verbs to match your checks. Avoid wildcards.
+Grant access to Secrets only if a check explicitly requires it.
+
+Replace `env-checker` and `env-checker-sa` with the release namespace and `serviceAccount.name` for your installation.
+Use distinct role and binding names if you install multiple instances in the same cluster.
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: env-checker-reader
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "pods", "services", "configmaps"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: view-for-env-checker
+  name: env-checker-reader
 subjects:
   - kind: ServiceAccount
-    name: env-checker-sa # <--- env-checker service account
-    namespace: {{ .Release.Namespace }} # <--- fill current namespace
+    name: env-checker-sa
+    namespace: env-checker
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: view # <--- ClusterRole with List of Rules for get\list\watch
+  name: env-checker-reader
 ```
+
+### Existing role bindings
+
+If you use the built-in `view` ClusterRole, review its effective permissions against your checks.
+Keep the binding if your checks require that access and your organization's policy allows it.
+
+Kubernetes combines permissions from all bindings. To narrow access, test the proposed rules with a separate
+service account that has no `view` binding. Once the checks pass, bind the new role to the deployed service
+account and remove its old `view` grant. Delete `view-for-env-checker` only if it is dedicated to this installation.
+For a shared binding, remove only this service account from its subjects. Repeat the checks with the deployed account.
 
 ## Third Party Software
 
@@ -82,20 +125,8 @@ Or access it via Ingress. For Windows, you need to add the Ingress value to your
 127.0.0.1         env-checker-env-checker.qubership
 ```
 
-If you encounter issues executing kubectl commands, follow these steps:
-
-Add your cluster's /.kube/config file to any directory within the env-checker pods. Change the value in the added configuration:
-```yaml
-clusters:
-  server: https://127.0.0.1:6443
-```
-
-to
-
-```yaml
-clusters:
-  server: https://kubernetes.default.svc.cluster.local:443
-```
+If `kubectl` fails in the pod, check its service account, token mount, and
+[RBAC permissions](#kubernetes-api-permissions). Do not copy a personal kubeconfig into the pod.
 
 ### Deployment Parameters
 
@@ -183,11 +214,17 @@ Check for non-prod environments
 
 ### Smoke test scenario
 
-For a smoke test, firstly need to make sure that the prerequisites have been set correctly,
-namely the access rights for the service account. To do this, run the command in the JupiterLab UI terminal:
+After applying the cluster-wide example, run these commands in the JupyterLab terminal.
 
 ```bash
-kubectl get ns
+kubectl get namespaces -o name
+kubectl get pods --all-namespaces -o name
+kubectl auth can-i list secrets --all-namespaces
 ```
 
-If an error occurs, check that the ClusterRoleBinding was created correctly
+The first two commands should succeed. With only the example binding, the last command should return `no`.
+For a custom role, check the operations and namespaces used by your notebooks instead.
+
+If the validator reports that a namespace does not exist, run `kubectl get namespace <name>` directly.
+A `Forbidden` response indicates missing permissions. A `NotFound` response indicates that the namespace
+does not exist.
