@@ -153,7 +153,7 @@ such as the pod's user ID. Diagnose API denials and filesystem errors separately
 
 **Sources:**
 
-* Source code: `README.md:118-125` (OpenShift Configuration).
+* [OpenShift Configuration](https://github.com/Netcracker/qubership-env-checker#openshift-configuration)
 * [Using RBAC to define and apply permissions — OpenShift](https://docs.openshift.com/container-platform/latest/authentication/using-rbac.html)
 * [Control OpenShift Pod Permissions with SCCs and Service Accounts — kifarunix](https://kifarunix.com/control-openshift-pod-permissions-with-sccs-and-service-accounts/)
 
