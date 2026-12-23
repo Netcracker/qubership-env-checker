@@ -10,9 +10,9 @@ access and installation first, then the reporting integrations, then the UI and 
 
 ## RBAC and cluster access
 
-Every check runs `kubectl` from inside the pod as the ServiceAccount `env-checker-sa`. The Helm chart ships only that
-ServiceAccount; the cluster-wide `view` binding it needs is a manual install step. Missing or wrong RBAC is the most
-common first-run failure.
+The chart creates a service account. Grant it only the access that namespace validation, notebooks, and scripts
+need. A denial outside that scope is expected. In the examples below, replace `env-checker` and `env-checker-sa`
+with the release namespace and service account name. Replace `alpha` with a target namespace.
 
 ### kubectl fails with "forbidden ... at the cluster scope"
 
@@ -31,57 +31,44 @@ Error from server (Forbidden): namespaces is forbidden: User "system:serviceacco
 
 **Root cause:**
 
-A ServiceAccount holds no permissions on its own. Every API request is default-denied until an RBAC binding grants it.
-Listing namespaces or any resource with `-A` is a cluster-scoped action, which only a `ClusterRoleBinding` can
-authorize. The chart creates `env-checker-sa` but no binding, so until an operator adds one the token has no authority.
+The API denied the requested operation. Reading one namespace by name requires `get` on that namespace.
+Listing namespaces requires a separate permission. A check that only validates named namespaces can work
+even when the API denies `list namespaces`.
 
 **How to check:**
 
-1. Confirm the ServiceAccount cannot list cluster-scoped resources:
+Match the identity, verb, resource, and scope in the error to the request the check needs. Run only the relevant
+commands from an account that can impersonate the service account.
 
-   ```bash
-   kubectl auth can-i list namespaces --as=system:serviceaccount:env-checker:env-checker-sa
-   ```
+```bash
+sa=system:serviceaccount:env-checker:env-checker-sa
+kubectl auth can-i get namespaces/alpha --as="$sa"
+kubectl auth can-i list namespaces --as="$sa"
+kubectl auth can-i list pods --all-namespaces --as="$sa"
+```
 
-   A healthy install answers `yes`. A `no` confirms the missing binding.
-
-2. List the ServiceAccount's effective permissions to see whether any cluster-wide read exists:
-
-   ```bash
-   kubectl auth can-i --list --as=system:serviceaccount:env-checker:env-checker-sa
-   ```
-
-   With no binding, only baseline self and discovery rules appear.
+A `no` requires action only if the check needs that operation. For example, the cluster-wide smoke test can fail
+on a healthy installation that validates only `alpha`.
 
 **How to fix:**
 
-1. Grant the built-in read-only `view` ClusterRole cluster-wide. Adjust the namespace if the ServiceAccount is not in
-   `env-checker`:
-
-   ```bash
-   kubectl create clusterrolebinding env-checker-view \
-     --clusterrole=view \
-     --serviceaccount=env-checker:env-checker-sa
-   ```
-
-2. The stock `view` role omits Secrets and RBAC objects by design. If a check must read those or other cluster-scoped
-   kinds `view` misses, bind a custom read-only ClusterRole instead of widening the account beyond read access.
+For namespace validation, bind a ClusterRole with `get` on `namespaces` through a ClusterRoleBinding.
+For a fixed set of names, restrict that rule with `resourceNames`. Grant `list` only if a check enumerates resources.
+Do not restore cluster-wide `view` to make an unrelated probe pass.
 
 **How to avoid this issue:**
 
-Treat the ClusterRoleBinding as a required install step next to `helm install`, and verify it with
-`kubectl auth can-i list namespaces --as=...` in a post-install check rather than discovering it from a failing
-notebook.
+After installation or migration, test each required operation and confirm that requests outside the intended
+scope still fail.
 
 **Data to collect:**
 
-* The full `Error from server (Forbidden): ...` line from the notebook or terminal.
-* Output of `kubectl auth can-i --list --as=system:serviceaccount:<namespace>:env-checker-sa`.
-* `kubectl get clusterrolebindings -o wide | grep env-checker-sa`.
+* The full denial, including the identity, verb, resource, and scope.
+* The corresponding `kubectl auth can-i` result and the rules bound to the service account.
 
 **Sources:**
 
-* Source code: `README.md:69-90` (Required RBAC Configuration), `docs/InstallationGuide.md:137-146` (smoke test).
+* See "Kubernetes API permissions" and "Smoke test scenario" in `docs/InstallationGuide.md`.
 * [Using RBAC Authorization — Kubernetes](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
 * [namespaces is forbidden ... at the cluster scope — loft-sh/vcluster #652](https://github.com/loft-sh/vcluster/issues/652)
 
@@ -95,42 +82,26 @@ notebook.
 
 **Root cause:**
 
-A `RoleBinding` grants its permissions only inside its own namespace, even when it references a ClusterRole. It never
-authorizes cluster-scoped resources such as namespaces, and it does not cover other namespaces. A cluster-wide
-validator needs a `ClusterRoleBinding`. See the base case,
-the "kubectl fails with forbidden ... at the cluster scope" case.
+A RoleBinding grants access in its own namespace, even when it references a ClusterRole. A check that lists
+Pods in one namespace can succeed while a request for Pods across all namespaces fails.
 
 **How to check:**
 
-1. Compare access inside and outside the ServiceAccount's namespace:
+Compare the notebook's target namespace with the scope of its request.
 
-   ```bash
-   kubectl auth can-i list pods -n env-checker  --as=system:serviceaccount:env-checker:env-checker-sa
-   kubectl auth can-i list pods -n kube-system  --as=system:serviceaccount:env-checker:env-checker-sa
-   kubectl auth can-i list namespaces           --as=system:serviceaccount:env-checker:env-checker-sa
-   ```
+```bash
+sa=system:serviceaccount:env-checker:env-checker-sa
+kubectl auth can-i list pods -n alpha --as="$sa"
+kubectl auth can-i list pods --all-namespaces --as="$sa"
+```
 
-   A `yes` in the account's own namespace but `no` elsewhere is the fingerprint of a namespaced binding used where a
-   cluster-wide one is needed.
-
-2. Find which kind of binding exists:
-
-   ```bash
-   kubectl get rolebindings,clusterrolebindings -A -o wide | grep env-checker-sa
-   ```
+For a check limited to `alpha`, `yes` followed by `no` is the expected result.
 
 **How to fix:**
 
-1. Add a `ClusterRoleBinding` for the `view` role, as in the base case:
-
-   ```bash
-   kubectl create clusterrolebinding env-checker-view \
-     --clusterrole=view \
-     --serviceaccount=env-checker:env-checker-sa
-   ```
-
-2. Remove the namespaced `RoleBinding` once the cluster-wide one works, so the two do not drift. Do not try to cover the
-   cluster with per-namespace bindings: they miss namespaces created later and never reach cluster-scoped objects.
+If the check targets selected namespaces, query each one explicitly and verify the RoleBinding in each namespace.
+If the check must list Pods across the cluster, use a ClusterRole and ClusterRoleBinding that grant `list` on
+`pods`. Keep any RoleBindings that other checks still need.
 
 **Sources:**
 
@@ -147,20 +118,18 @@ the "kubectl fails with forbidden ... at the cluster scope" case.
 
 **Root cause:**
 
-OpenShift enforces two orthogonal controls. RBAC (`ClusterRoleBinding`) decides what the ServiceAccount token may do
-against the API; a Security Context Constraint (SCC) decides what the pod may do at runtime, such as its UID and
-filesystem access. A missing binding produces the `Forbidden ... cluster scope` error. A too-restrictive SCC produces
-the in-container permission-denied error. Granting an SCC never fixes an RBAC denial, and granting a role never fixes an
-SCC denial.
+OpenShift RBAC controls Kubernetes API requests. A security context constraint (SCC) controls runtime settings
+such as the pod's user ID. Diagnose API denials and filesystem errors separately.
 
 **How to check:**
 
-1. Test the API-side permission:
+1. Test the operation the check requires. For example, to validate the namespace `alpha`, run this command.
 
    ```bash
-   oc auth can-i list namespaces --as=system:serviceaccount:env-checker:env-checker-sa
-   oc get clusterrolebindings -o wide | grep env-checker-sa
+   oc auth can-i get namespaces/alpha --as=system:serviceaccount:env-checker:env-checker-sa
    ```
+
+   A denial for `list namespaces` is expected if the account can only read specific namespaces.
 
 2. Only if the pod also fails to start its process, inspect the SCC axis separately:
 
@@ -170,15 +139,8 @@ SCC denial.
 
 **How to fix:**
 
-1. Grant a cluster-wide read role to the ServiceAccount. The `-z` flag expands to the ServiceAccount in the current
-   namespace:
-
-   ```bash
-   oc adm policy add-cluster-role-to-user view -z env-checker-sa -n env-checker
-   ```
-
-   Prefer `cluster-reader` over `view` when the checks read cluster-scoped objects that `view` omits. Never grant
-   `cluster-admin` to a read-only validator.
+1. For a required API operation, grant the missing verb on the requested resource at the required scope.
+   Use the same namespace and cluster access rules as on Kubernetes.
 
 2. Only if the runtime SCC denial is present, grant an SCC as a distinct action:
 

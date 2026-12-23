@@ -40,7 +40,10 @@ the permissions separately.
   `serviceAccount.automountToken=false` and skip the bindings.
 
 The built-in validator runs `kubectl get namespace` for each name when the parameter text starts with
-`namespace:` or `namespaces:`. Other formats can skip this check. Use RBAC to enforce access limits.
+`namespace: alpha` or an inline list such as `namespaces: [alpha, beta]`. If the names appear on separate lines
+below `namespaces:`, the validator skips the entire list. Other formats can also skip validation.
+Use RBAC to enforce access limits.
+
 Namespaces are cluster-scoped, so validation requires a ClusterRole and ClusterRoleBinding even when
 the notebook reads Pods in only one namespace. For a fixed set of names, restrict `get` on `namespaces`
 with `resourceNames`.
