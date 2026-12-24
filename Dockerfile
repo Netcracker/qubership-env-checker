@@ -8,7 +8,7 @@ ARG PYTHON_VERSION=3.14.11
 # renovate: datasource=github-releases depName=mamba-org/micromamba-releases
 ARG MICROMAMBA_VERSION=2.0.4-0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-ARG KUBECTL_VERSION=v1.37.4
+ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=mikefarah/yq
 ARG YQ_VERSION=v4.55.1
 # renovate: datasource=conda depName=nodejs
