@@ -1,20 +1,20 @@
 ARG BUILDPLATFORM
 
-FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM --platform=$BUILDPLATFORM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 # CORE versions (managed by Renovate)
 # renovate: datasource=conda depName=python
-ARG PYTHON_VERSION=3.14.10
+ARG PYTHON_VERSION=3.14.11
 # renovate: datasource=github-releases depName=mamba-org/micromamba-releases
 ARG MICROMAMBA_VERSION=2.0.4-0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-ARG KUBECTL_VERSION=v1.37.2
+ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=mikefarah/yq
-ARG YQ_VERSION=v4.54.3
+ARG YQ_VERSION=v4.55.1
 # renovate: datasource=conda depName=nodejs
-ARG NODEJS_VERSION=26.13.1
+ARG NODEJS_VERSION=26.15.1
 # renovate: datasource=conda depName=jupyterlab
-ARG JUPYTERLAB_VERSION=4.6.6
+ARG JUPYTERLAB_VERSION=4.7.0
 # renovate: datasource=conda depName=jupyterlab-lsp
 ARG JUPYTERLAB_LSP_VERSION=5.3.0
 # renovate: datasource=conda depName=jupyter-lsp
